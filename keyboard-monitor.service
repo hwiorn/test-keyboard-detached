@@ -1,0 +1,26 @@
+[Unit]
+Description=Surface Pro Keyboard Auto-Switch Monitor
+After=graphical-session.target
+Wants=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/test-keyboard-detached/keyboard-switch.sh --daemon
+Restart=always
+RestartSec=10
+Environment=QT_QPA_PLATFORM=wayland
+
+# 로그 설정
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=keyboard-monitor
+
+# 안전한 실행 환경
+PrivateNetwork=false
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/share %h/.config /tmp
+
+[Install]
+WantedBy=default.target
