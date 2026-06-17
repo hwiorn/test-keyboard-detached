@@ -40,15 +40,23 @@ detect_tablet_mode() {
     local state_file="/sys/devices/platform/MSHW0510:00/01:26:01:00:01/state"
     if [ -r "$state_file" ]; then
         local tstate=$(cat "$state_file" 2>/dev/null | tr -d ' \n\r')
-        # "disconnected" is what the SAM reports when the Type Cover is physically
-        # detached (measured); "tablet" is the folded-back case. Both mean the physical
-        # keyboard is not usable.
-        if [ "$tstate" = "tablet" ] || [ "$tstate" = "disconnected" ]; then
-            debug_log "Surface tablet/disconnected state detected via sysfs ('$tstate' = folded or detached cover)"
-            return 0  # 태블릿 모드 → physical keyboard not usable
-        elif [ "$tstate" = "laptop" ]; then
-            debug_log "Surface laptop state detected via sysfs (physical keyboard usable)"
-            return 1  # not tablet → physical keyboard usable (ignore KDE UserMode)
+        # Measured sysfs state values on Surface Pro 10:
+        #   laptop        -> Type Cover in normal position, physical keyboard usable
+        #   disconnected  -> Type Cover physically detached
+        #   folded-back   -> Type Cover folded behind the screen (tablet posture)
+        # Only "laptop" means the keyboard is usable; ANY other non-empty state
+        # (disconnected/folded-back/tablet/future values) means it is not.
+        # NOTE: KWin's tabletModeChanged signal does NOT fire on this hardware for
+        # either detach or fold-back (measured), so this sysfs file is the only
+        # reliable signal — do not rely on org.kde.KWin.TabletModeManager here.
+        if [ -n "$tstate" ]; then
+            if [ "$tstate" = "laptop" ]; then
+                debug_log "Surface laptop state via sysfs (physical keyboard usable)"
+                return 1  # physical keyboard usable
+            else
+                debug_log "Surface non-laptop state via sysfs ('$tstate' = detached/folded/tablet → keyboard not usable)"
+                return 0  # 태블릿/분리/접힘 → physical keyboard not usable
+            fi
         fi
     fi
 
