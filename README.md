@@ -91,10 +91,26 @@ tail -f ~/.local/share/keyboard-switch.log
 2. **변경 감지 시에만** 자동 전환 (물리 키보드 presence 가 실제로 바뀔 때만 실행. 수동으로 설정을 바꿔도 attach/detach 전까지 유지됨)
 3. 응답성: --daemon 모드에서 udevadm monitor (input subsystem) 또는 inotify (Surface state file)를 사용해 attach/detach/tablet flip 시 거의 즉시 반응 (최대 5초 폴링 폴백).
 4. KDE 설정 변경 (Plasma 6+ 방식):
-   - `kwriteconfig6` (또는 5) 로 `Wayland/InputMethod` 를 `com.github.maliit.keyboard.desktop` 또는 fcitx5 launcher 로 설정
+   - `kwriteconfig6` (또는 5) 로 `Wayland/InputMethod` 를 `com.github.maliit.keyboard.desktop` 또는 `fcitx5-wayland-launcher.desktop` 로 설정
    - `busctl emit` 으로 kconfig 변경 알림 (KWin이 즉시 반응)
-   - `qdbus` reconfigure + VirtualKeyboard enabled 토글 + (maliit 시) forceActivate
+   - `qdbus` reconfigure + (maliit 시) forceActivate
+   - **VirtualKeyboard 는 두 모드 모두 enabled=true 로 유지** — maliit 와 fcitx5 launcher 둘 다
+     KWin 의 "virtual keyboard" 이므로, fcitx5 모드에서 끄면 launcher 가 죽어 한글이 안 됨.
 5. DEBUG 로그는 `KEYBOARD_SWITCH_DEBUG=1` 로 제어 (기본은 최소 로그)
+
+## 입력기(한글) 구성 — 중요
+
+키보드 전환과 **모든 앱의 한글 입력**을 동시에 만족시키는 핵심은 입력기 경로 설정입니다
+(`install.sh` 의 `setup_input_method` 가 자동 구성, **재로그인 필요**). 근거: Fcitx 공식 위키
+[Using Fcitx 5 on Wayland](https://fcitx-im.org/wiki/Using_Fcitx_5_on_Wayland).
+
+- `~/.config/environment.d/99-fcitx5.conf`: `QT_IM_MODULES=wayland;fcitx` (**복수형 폴백**, Qt 6.8.2+).
+  Qt 앱이 Wayland text-input 을 먼저 쓰고(=maliit·launcher 통합, 무지연), 미지원 앱만 fcitx 로 폴백.
+  단수 `QT_IM_MODULE=fcitx` 를 쓰면 maliit 가 깨지므로 **금지**.
+- `~/.config/gtk-3.0/4.0/settings.ini`: `gtk-im-module=fcitx` (GTK 앱·Ghostty 등).
+- `XMODIFIERS=@im=fcitx` (XWayland 앱).
+- fcitx5 는 KWin 의 **Virtual Keyboard 로 실행**(`fcitx5-wayland-launcher.desktop`). 독립 fcitx5
+  autostart 는 충돌하므로 **비활성화**(mask + XDG Hidden). fcitx5 트레이의 "Restart" 는 누르지 말 것.
 
 ## 문제 해결
 
@@ -143,32 +159,28 @@ rm -f ~/.local/share/keyboard-switch.log
 - **Desktop**: KDE Plasma
 - **Device**: Surface Pro 시리즈
 - **Keyboard**: Type Cover, 블루투스 키보드 등
-## fcitx5 입력이 안 될 때 (터미널에서 모든 문자 입력하기)
+## 입력기(한글) 전환이 깨졌을 때
 
-물리 키보드가 붙어 있을 때 fcitx5 한국어 입력 (SHIFT+SPACE 전환)이 안 되거나,
-launcher를 직접 실행하면 "Failed to create wayland connection" 에러가 날 수 있습니다.
-
-이럴 때는 프로젝트에 포함된 헬퍼 스크립트를 사용하세요:
+전환이 안 되거나 한글이 안 잡히면, launcher 기반 구조로 복구하는 헬퍼를 실행하세요:
 
 ```bash
 ./fix-fcitx5.sh
 ```
 
-이 스크립트는:
-- 모든 stale fcitx5 / maliit / launcher 프로세스 정리
-- 안정적인 fcitx5 autostart unit 재시작 (hangul addon 로드됨)
-- kwinrc를 fcitx5 모드로 강제 설정 (PreferredVirtualKeyboard 정리 등)
-- keyboard-monitor 재시작 (물리 키보드 붙은 동안 fcitx5 유지)
+이 스크립트는 (launcher 기반 구조 기준):
+- stale fcitx5 / maliit / launcher 프로세스 정리
+- 독립 fcitx5 autostart **비활성화**(mask + Hidden) — KWin launcher 와의 충돌 제거
+- 입력기 env 재작성(`QT_IM_MODULES=wayland;fcitx`, `gtk-im-module=fcitx`)
+- `Wayland/InputMethod` 를 `fcitx5-wayland-launcher.desktop` 로, **VirtualKeyboard enabled 유지**
+- keyboard-monitor 재시작
 
 실행 후:
-1. 터미널이나 텍스트 입력 필드에 포커스
-2. **SHIFT+SPACE** 로 fcitx5 한국어(한글) 전환 테스트
-3. 모든 문자 (영어 + 한국어) 입력 가능해야 함
+1. **env/gtk 변경은 재로그인 후 적용**(KWin 부분은 즉시).
+2. 텍스트 입력칸 포커스 → **SHIFT+SPACE**(또는 한/영) 로 한글 전환 테스트.
+3. fcitx5 트레이의 **"Restart" 는 누르지 말 것**(KWin 이 launcher 를 소유).
 
-문제가 계속되면 로그 확인:
-```bash
-journalctl --user -u app-org.fcitx.Fcitx5@autostart.service -f
-tail -f ~/.local/share/keyboard-switch.log
-```
+> 참고: 디버깅 과정에서 한때 `QT_IM_MODULE=fcitx`(단수) + 독립 fcitx5 autostart 로
+> 우회했었는데, 이는 maliit 의 Wayland 경로와 충돌해 **타이핑 ~10초 지연**을 유발했습니다.
+> 현재 구조(복수형 `QT_IM_MODULES` 폴백 + launcher)가 한글·maliit 를 모두 만족시킵니다.
 
 이 스크립트는 언제든지 안전하게 다시 실행할 수 있습니다.

@@ -189,25 +189,34 @@ set_virtual_keyboard() {
     log_message "Setting virtual keyboard to: $backend"
 
     local maliit_desktop="com.github.maliit.keyboard.desktop"
-    local fcitx_desktop="org.fcitx.Fcitx5.desktop"
+    # Use the Wayland LAUNCHER desktop so KWin runs fcitx5 as its Wayland input
+    # method (input-method-v2). This is the setup that works WITHOUT QT_IM_MODULE:
+    # apps use Wayland text-input and KWin routes them to fcitx5. Do NOT use
+    # org.fcitx.Fcitx5.desktop together with a standalone fcitx5 autostart — the
+    # two fcitx instances fight over the input-method protocol ("another fcitx
+    # already running"), which breaks Korean and forces the QT_IM_MODULE workaround
+    # that in turn conflicts with maliit and causes the ~10s input lag.
+    local fcitx_desktop="fcitx5-wayland-launcher.desktop"
 
     # 1단계: kwinrc config 작성 (Wayland InputMethod 가 핵심)
     case "$backend" in
         "maliit")
             write_kwin_config "InputMethod" "/usr/share/applications/$maliit_desktop" "Wayland"
-            write_kwin_config "Enabled" "true" "VirtualKeyboard"
             write_kwin_config "PreferredVirtualKeyboard" "maliit-keyboard" "VirtualKeyboard"
-            write_kwin_config "VirtualKeyboardEnabled" "true" "Wayland"
             ;;
         "fcitx5")
             write_kwin_config "InputMethod" "/usr/share/applications/$fcitx_desktop" "Wayland"
-            write_kwin_config "Enabled" "false" "VirtualKeyboard"
-            write_kwin_config "InterfaceName" "org.fcitx.Fcitx5.Keyboard1" "VirtualKeyboard"
-            write_kwin_config "VirtualKeyboardEnabled" "true" "Wayland"
-            # Clear any lingering PreferredVirtualKeyboard from maliit mode so KWin doesn't prefer maliit VK when fcitx5 is active
+            # Clear any lingering PreferredVirtualKeyboard from maliit mode.
             write_kwin_config "PreferredVirtualKeyboard" "__DELETE__" "VirtualKeyboard"
             ;;
     esac
+    # CRITICAL: both maliit AND the fcitx5-wayland-launcher ARE the KWin
+    # "virtual keyboard" / input method, so VirtualKeyboard must stay ENABLED in
+    # BOTH modes. The old code disabled it for fcitx5 mode (a leftover from when
+    # fcitx5 ran as a standalone autostart); with the launcher that kills fcitx5
+    # and breaks Korean after every detach->attach cycle.
+    write_kwin_config "Enabled" "true" "VirtualKeyboard"
+    write_kwin_config "VirtualKeyboardEnabled" "true" "Wayland"
 
     # 2단계: kconfig 변경 알림 (KWin이 즉시 반응하도록 busctl emit)
     # 이 emit 이 없으면 KWin이 새 InputMethod를 인식/시작하지 않을 수 있음 (업데이트 후 깨진 원인 중 하나)
@@ -221,32 +230,20 @@ set_virtual_keyboard() {
     qdbus org.kde.KWin /KWin reconfigure 2>/dev/null || true
     sleep 0.3
 
-    # 4단계: VirtualKeyboard enabled 를 backend 에 맞게 flip 해서 KWin의 vkbd provider 재시작 유도
-    # maliit 모드에서는 enabled=true 로 on-screen keyboard 활성화
+    # 4단계: VirtualKeyboard 는 두 모드 모두 enabled=true 로 유지 (provider 가 곧 입력법).
+    # maliit 모드에서만 forceActivate 로 텍스트 포커스 시 즉시 올라오게 한다.
+    log_message "Ensuring VirtualKeyboard enabled (provider=$backend)"
+    qdbus org.kde.KWin /VirtualKeyboard org.freedesktop.DBus.Properties.Set \
+        org.kde.kwin.VirtualKeyboard enabled true 2>/dev/null || true
     if [ "$backend" = "maliit" ]; then
-        log_message "Enabling VirtualKeyboard for maliit"
-        qdbus org.kde.KWin /VirtualKeyboard org.freedesktop.DBus.Properties.Set \
-            org.kde.kwin.VirtualKeyboard enabled true 2>/dev/null || true
-        # Try to bring the on-screen keyboard up immediately if a text input is active
         qdbus org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard.forceActivate 2>/dev/null || true
-    else
-        log_message "Disabling VirtualKeyboard (using fcitx5 input method)"
-        qdbus org.kde.KWin /VirtualKeyboard org.freedesktop.DBus.Properties.Set \
-            org.kde.kwin.VirtualKeyboard enabled false 2>/dev/null || true
     fi
     sleep 0.5
 
-    # fcitx5 모드: KWin이 InputMethod desktop을 보고 launcher를 띄우도록 기대하지만,
-    # 실제로는 Plasma의 fcitx5 autostart unit이 더 안정적으로 동작하는 경우가 많음.
-    # launcher 직접 실행은 세션 환경이 완벽하지 않으면 "Failed to create wayland connection" 오류를 냄.
-    # 따라서 fcitx5 모드에서는 해당 systemd user unit을 재시작하는 것을 선호.
-    if [ "$backend" = "fcitx5" ]; then
-        if ! pgrep -x fcitx5 > /dev/null; then
-            log_message "Restarting fcitx5 autostart unit as fallback (more reliable than direct launcher)"
-            systemctl --user restart app-org.fcitx.Fcitx5@autostart.service 2>/dev/null || true
-            sleep 2
-        fi
-    fi
+    # fcitx5 모드: InputMethod 를 fcitx5-wayland-launcher.desktop 로 두면 KWin 이
+    # 텍스트 입력 포커스 시 fcitx5 를 input-method 로 직접 띄운다. 별도의 standalone
+    # autostart 를 띄우면 두 fcitx 가 충돌하므로 여기서는 절대 시작하지 않는다.
+    # (충돌 방지를 위해 autostart unit 은 install 시 disable 한다.)
 
     local final_input_method=$(kreadconfig5 --file kwinrc --group Wayland --key InputMethod 2>/dev/null)
     log_message "Final InputMethod: $final_input_method"
