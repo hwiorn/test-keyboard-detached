@@ -14,12 +14,16 @@ check_dependencies() {
 
     local missing_deps=()
 
-    if ! command -v kwriteconfig5 &> /dev/null; then
-        missing_deps+=("kwriteconfig5 (kde-cli-tools)")
+    if ! command -v kwriteconfig6 &> /dev/null && ! command -v kwriteconfig5 &> /dev/null; then
+        missing_deps+=("kwriteconfig5 or kwriteconfig6 (kde-cli-tools / Plasma)")
     fi
 
     if ! command -v qdbus &> /dev/null; then
-        missing_deps+=("qdbus (qt5-tools)")
+        missing_deps+=("qdbus (qt5-tools / qt6-tools)")
+    fi
+
+    if ! command -v busctl &> /dev/null; then
+        missing_deps+=("busctl (systemd)")
     fi
 
     if [ ${#missing_deps[@]} -ne 0 ]; then
@@ -27,7 +31,7 @@ check_dependencies() {
         printf '   %s\n' "${missing_deps[@]}"
         echo ""
         echo "Arch Linux에서 설치 방법:"
-        echo "  sudo pacman -S kde-cli-tools qt5-tools"
+        echo "  sudo pacman -S kde-cli-tools qt5-tools systemd"
         echo ""
         echo "다른 배포판:"
         echo "  Ubuntu/Debian: sudo apt install kde-cli-tools qttools5-dev-tools"
@@ -66,6 +70,7 @@ setup_logging() {
 setup_permissions() {
     echo "권한 설정 중..."
     chmod +x "$SCRIPT_DIR/keyboard-switch.sh"
+    chmod +x "$SCRIPT_DIR/fix-fcitx5.sh" 2>/dev/null || true
     echo "✅ 실행 권한이 설정되었습니다."
 }
 
@@ -81,6 +86,11 @@ enable_service() {
 
     # 서비스 시작
     systemctl --user start keyboard-monitor
+
+    # 시스템의 switch-virtual-keyboard.service 는 tabletModeChanged 신호만 보고,
+    # 키보드 detach 상황을 제대로 커버하지 못하거나 충돌할 수 있으므로 중지
+    systemctl --user stop switch-virtual-keyboard 2>/dev/null || true
+    systemctl --user disable switch-virtual-keyboard 2>/dev/null || true
 
     echo "✅ 키보드 모니터 서비스가 시작되었습니다."
 }

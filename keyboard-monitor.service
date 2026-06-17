@@ -21,6 +21,13 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths=%h/.local/share %h/.config /tmp
+# Creates a writable /run/user/UID/keyboard-switch (== $XDG_RUNTIME_DIR/keyboard-switch).
+# Without this, ProtectSystem=strict makes $XDG_RUNTIME_DIR read-only and the daemon's
+# state file write (last-phys) fails with EROFS every loop, killing change detection.
+RuntimeDirectory=keyboard-switch
+# Set to 1 to get verbose detection/VK logging in the log file for diagnosing
+# detach / resume-from-sleep issues. Leave at 0 for normal quiet operation.
+Environment=KEYBOARD_SWITCH_DEBUG=0
 
 [Install]
 WantedBy=default.target
