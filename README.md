@@ -15,6 +15,7 @@ Surface Pro에서 키보드 분리/부착 상태에 따라 KDE의 가상 키보�
 - `keyboard-switch.sh` - 메인 스크립트 (키보드 감지 및 전환)
 - `keyboard-monitor.service` - systemd 사용자 서비스 파일
 - `install.sh` - 자동 설치 스크립트
+- `fix-fcitx5.sh` - 입력기(한글) 구성 복구 헬퍼
 
 ## 설치 방법
 
@@ -36,6 +37,8 @@ sudo dnf install kde-cli-tools qt5-qttools maliit
 ### 2. 스크립트 설치
 
 ```bash
+git clone https://github.com/hwiorn/test-keyboard-detached.git
+cd test-keyboard-detached
 ./install.sh
 ```
 
@@ -118,7 +121,7 @@ tail -f ~/.local/share/keyboard-switch.log
 
 1. **의존성 확인**:
    ```bash
-   which kwriteconfig5 qdbus
+   which kwriteconfig6 qdbus busctl
    ```
 
 2. **권한 확인**:
@@ -143,23 +146,7 @@ cat /proc/bus/input/devices | grep -A 4 -B 4 "keyboard"
 tail ~/.local/share/keyboard-switch.log
 ```
 
-## 제거 방법
-
-```bash
-systemctl --user stop keyboard-monitor
-systemctl --user disable keyboard-monitor
-rm ~/.config/systemd/user/keyboard-monitor.service
-systemctl --user daemon-reload
-rm -f ~/.local/share/keyboard-switch.log
-```
-
-## 지원 환경
-
-- **OS**: Linux (Wayland 환경 권장)
-- **Desktop**: KDE Plasma
-- **Device**: Surface Pro 시리즈
-- **Keyboard**: Type Cover, 블루투스 키보드 등
-## 입력기(한글) 전환이 깨졌을 때
+### 입력기(한글) 전환이 깨졌을 때
 
 전환이 안 되거나 한글이 안 잡히면, launcher 기반 구조로 복구하는 헬퍼를 실행하세요:
 
@@ -184,3 +171,21 @@ rm -f ~/.local/share/keyboard-switch.log
 > 현재 구조(복수형 `QT_IM_MODULES` 폴백 + launcher)가 한글·maliit 를 모두 만족시킵니다.
 
 이 스크립트는 언제든지 안전하게 다시 실행할 수 있습니다.
+
+## 제거 방법
+
+```bash
+systemctl --user stop keyboard-monitor
+systemctl --user disable keyboard-monitor
+rm ~/.config/systemd/user/keyboard-monitor.service
+systemctl --user daemon-reload
+rm -f ~/.local/share/keyboard-switch.log
+```
+
+## 지원 환경
+
+- **OS**: Linux (Wayland 환경 권장)
+- **Desktop**: KDE Plasma
+- **Device**: Surface Pro 시리즈
+- **Keyboard**: Type Cover, 블루투스 키보드 등
+- **확인 환경**: Surface Pro 10, Manjaro(Arch) Linux, KDE Plasma 6 Wayland, fcitx5 + maliit
